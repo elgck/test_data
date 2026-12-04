@@ -4,7 +4,7 @@ import nibabel as nib
 from pathlib import Path
 
 script_dir = Path(__file__).resolve().parent
-test_data_dir = Path.home() / "data" / "Test-Data"
+test_data_dir = script_dir.parent
 data_folders = ["cancerverse", "KiTS", "TCGA_all_masked"]
 
 
