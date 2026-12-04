@@ -6,7 +6,7 @@ from totalsegmentator.python_api import totalsegmentator
 
 
 script_dir = Path(__file__).resolve().parent
-test_data_dir = script_dir.parent
+test_data_dir = Path.home() / "data" / "Test-Data"
 
 # testing the zeroshot inference with KiTS NCCT - accurate for a real opportunistic screening scenario 
 
