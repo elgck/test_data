@@ -1,0 +1,11 @@
+# CancerVerse CT, no annotations. A separate TEST set: every scan goes to "test".
+# Layout: cancerverse/CV_00000237/ct.nii.gz  -> needs recursive = true
+
+name = "cancerverse"
+split = "test"
+
+[[sources]]
+name = "CV"
+images = "${DATA}/cancerverse"
+recursive = true                  # search subfolders
+patient_regex = 'CV_\d+'          # patient ID = the folder name

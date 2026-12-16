@@ -1,0 +1,22 @@
+# KiTS paired non-contrast CT, with annotations. Used for fine-tuning AND its held-out test set.
+#
+# Paths use ${DATA}, set in config/paths_mac.sh or config/paths_hpc.sh,
+# so this same file works on any machine.
+
+name = "kits_ncct"
+include_noised = false      # true = add *_noised scans (training only; never used for test)
+test_frac = 0.2             # share of PATIENTS held out for testing (0 = all training)
+seed = 13                   # same seed = same split. Don't change once you've trained.
+
+[[sources]]
+name = "NCCT"
+images = "${DATA}/KiTS/Paired/NCCT/Images"
+labels = "${DATA}/KiTS/Paired/NCCT/Annotations"   # labels matched by file name
+
+# To train on contrast scans too, add another block (patients are matched across blocks
+# by patient_regex, so a patient's NCCT and CECT scans stay on the same side of the split):
+#
+# [[sources]]
+# name = "CECT"
+# images = "${DATA}/KiTS/Paired/CECT/Images"
+# labels = "${DATA}/KiTS/Paired/CECT/Annotations"

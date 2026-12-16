@@ -1,0 +1,13 @@
+# Never commit data, model weights or outputs
+*.nii
+*.nii.gz
+*.npz
+*.npy
+*.b2nd
+*.pkl
+*.pth
+logs/*
+!logs/.gitkeep
+__pycache__/
+.DS_Store
+.vscode/

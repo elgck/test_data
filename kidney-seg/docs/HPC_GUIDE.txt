@@ -1,0 +1,221 @@
+==========================================================================================
+ KIDNEY-SEG: HOW TO RUN EVERYTHING (LAPTOP AND HPC)
+==========================================================================================
+
+The idea in one line:
+  describe a dataset once (datasets/*.toml) -> build its case list (manifest)
+  -> every model reads the manifest.
+
+So:
+  - data somewhere else?     change DATA in config/paths_*.sh (or the .toml path)
+  - a new dataset?           add a .toml file
+  - a new model?             add a folder in models/ that reads a manifest
+  - a different machine?     source that machine's config/paths_*.sh
+No script ever needs editing for any of these.
+
+
+------------------------------------------------------------------------------------------
+ 1. WHAT'S WHERE
+------------------------------------------------------------------------------------------
+
+  config/paths_mac.sh        Locations on your laptop (data, nnU-Net folders, weights)
+  config/paths_hpc.sh        Locations on the HPC  -> edit the CHANGE ME lines once
+  datasets/*.toml            One file per dataset: where the scans/labels are, split rules
+  kidneyseg/                 Shared code every script uses (paths, manifests, labels)
+  data/make_manifest.py      .toml -> manifest (case list)
+  data/check_data.py         Check a manifest's scans: size, spacing, orientation, labels
+  models/totalseg_zeroshot/predict.py
+                             Run TotalSegmentator as it comes
+  models/totalseg_finetune/prepare.py
+                             Get a manifest ready for fine-tuning (one command, 4 steps)
+  models/totalseg_finetune/predict.py
+                             Run a fine-tuned model on any manifest
+  models/totalseg_finetune/install_trainers.py + trainers/
+                             Custom nnU-Net trainers (keep TotalSegmentator's kidney/cyst layer)
+  models/totalseg_finetune/make_cpu_checkpoint.py
+                             Mac only: weights loadable without an NVIDIA GPU
+  analysis/score.py          Dice etc. - for later
+  hpc/setup_env.sh           One-time HPC setup
+  hpc/activate.sh            Loads paths + conda env (used by every job)
+  hpc/prepare.sbatch         CPU job: manifest (+ fine-tuning prep)
+  hpc/train.sbatch           GPU job array: fine-tune, one fold per job, auto-resumes
+  hpc/predict.sbatch         GPU job: zero-shot or fine-tuned predictions
+
+  Every Python script explains its options:   python <script> --help
+
+  Outputs (never in git) go to $KIDNEYSEG_WORK:
+    manifests/<dataset>.csv
+    predictions/totalseg_zeroshot/<dataset>/<case>.nii.gz
+    predictions/finetune_<id>/<dataset>/<case>.nii.gz
+  and nnU-Net's own folders ($nnUNet_raw / _preprocessed / _results).
+
+
+------------------------------------------------------------------------------------------
+ 2. DATASET CONFIGS (datasets/*.toml)
+------------------------------------------------------------------------------------------
+
+Example (datasets/kits_ncct.toml):
+
+    name = "kits_ncct"          # manifest name
+    include_noised = false      # add *_noised scans? (never used for test)
+    test_frac = 0.2             # share of PATIENTS held out for test (0 = all train)
+    seed = 13                   # same seed = same split; don't change after training
+
+    [[sources]]                 # one block per folder of scans; repeat to combine folders
+    name = "NCCT"
+    images = "${DATA}/KiTS/Paired/NCCT/Images"
+    labels = "${DATA}/KiTS/Paired/NCCT/Annotations"   # optional
+
+Other options inside [[sources]]:
+    recursive = true            search subfolders (e.g. cancerverse/CV_x/ct.nii.gz)
+    patient_regex = 'TCGA-\w\w-\w{4}'
+                                how to find the patient ID in a file name
+                                (default: first 5 digits, so KiTS-00042 = case_00042)
+    exclude = ["Masked"]        skip paths containing these folder names
+
+Top-level option for external test sets:
+    split = "test"              every scan goes to test (cancerverse.toml, tcga.toml)
+
+Rules:
+  - Labels are matched by the SAME relative path inside the labels folder.
+  - Labels must use KiTS numbering: 0 background, 1 kidney, 2 tumour, 3 cyst.
+  - A label whose size differs from its image is ignored (with a warning).
+  - Scans without labels are kept: they can be predicted, just not trained on.
+  - Patients are matched across [[sources]], so one patient's NCCT and CECT scans
+    always land on the same side of the split.
+
+Included: kits_ncct, kits_cect, cancerverse, tcga.
+
+
+------------------------------------------------------------------------------------------
+ 3. ON YOUR LAPTOP
+------------------------------------------------------------------------------------------
+
+Every new terminal:
+    conda activate totalseg
+    cd <repo folder>
+    source config/paths_mac.sh
+
+Once (custom trainers):
+    python models/totalseg_finetune/install_trainers.py
+    python models/totalseg_finetune/make_cpu_checkpoint.py
+
+Data -> manifest -> check:
+    python data/make_manifest.py datasets/kits_ncct.toml
+    python data/check_data.py $KIDNEYSEG_WORK/manifests/kits_ncct.csv --labels
+
+Zero-shot:
+    python models/totalseg_zeroshot/predict.py --manifest $KIDNEYSEG_WORK/manifests/kits_ncct.csv
+
+Fine-tuning prep + a tiny pipeline check (real training belongs on the HPC):
+    python models/totalseg_finetune/prepare.py --manifest $KIDNEYSEG_WORK/manifests/kits_ncct.csv --dataset-id 501
+    nnUNetv2_train 501 3d_fullres 0 -p nnUNetPlans_TotalSeg \
+        -tr nnUNetTrainer_TotalSegHead_QuickTest -device mps \
+        -pretrained_weights $KIDNEYSEG_WORK/pretrained/totalseg_organs_cpu.pth
+
+
+------------------------------------------------------------------------------------------
+ 4. ON THE HPC - ONE-TIME SETUP
+------------------------------------------------------------------------------------------
+
+4.1  Get the code (on a login node):
+         git clone https://github.com/elgck/test_data.git ~/kidney-seg
+         cd ~/kidney-seg
+
+4.2  Edit config/paths_hpc.sh: set PROJ (your project storage) and DATA (where the
+     CT data is). If conda/miniforge isn't in ~/miniforge3, set CONDA_BASE too.
+     Install Miniforge first if the HPC has no conda.
+
+4.3  Edit the #SBATCH -A and -p lines at the top of hpc/prepare.sbatch,
+     hpc/train.sbatch and hpc/predict.sbatch for your project (account names and
+     partitions are in your HPC's docs; on CSD3 they look like PROJECT-SL3-GPU / ampere).
+
+4.4  Run the setup (login node: it needs internet to download weights):
+         bash hpc/setup_env.sh
+     It creates the conda env, installs TotalSegmentator, makes the folders, downloads
+     TotalSegmentator's weights, installs the custom trainers, and checks the data path.
+
+
+------------------------------------------------------------------------------------------
+ 5. ON THE HPC - RUNNING THINGS
+------------------------------------------------------------------------------------------
+
+Submit every job FROM THE REPO FOLDER (cd ~/kidney-seg). Logs go to logs/.
+
+5.1  Manifests (+ fine-tuning prep)
+         sbatch hpc/prepare.sbatch datasets/kits_ncct.toml 501   # manifest + prep for dataset 501
+         sbatch hpc/prepare.sbatch datasets/cancerverse.toml     # manifest only (test set)
+         sbatch hpc/prepare.sbatch datasets/tcga.toml
+
+     The prep runs: dataset.json -> fingerprint -> TotalSegmentator plans -> preprocess.
+     Each new training mix gets a NEW dataset ID (501, 502, ...).
+
+5.2  Pipeline check (optional, a few minutes)
+         sbatch --array=0 hpc/train.sbatch 501 nnUNetTrainer_TotalSegHead_QuickTest
+     In logs/ks_train_*_fold0.out look for "Copied TotalSegmentator output weights" and a
+     kidney Pseudo dice above 0 at epoch 0. Then delete that test model:
+         rm -r $nnUNet_results/Dataset501_*/nnUNetTrainer_TotalSegHead_QuickTest__*
+
+5.3  Fine-tune (5 folds in parallel)
+         sbatch hpc/train.sbatch 501
+     - Out of time? Submit the SAME command again: unfinished folds continue from their
+       last checkpoint, finished folds are skipped.
+     - One fold only:  sbatch --array=0 hpc/train.sbatch 501
+     - Plain nnU-Net instead (final layer from scratch, for comparison):
+           sbatch hpc/train.sbatch 501 nnUNetTrainer_250epochs
+
+5.4  Predictions
+         sbatch hpc/predict.sbatch zeroshot kits_ncct              # held-out test patients
+         sbatch hpc/predict.sbatch finetune kits_ncct test 501     # uses every finished fold
+         sbatch hpc/predict.sbatch zeroshot cancerverse all
+         sbatch hpc/predict.sbatch finetune cancerverse all 501
+     Interrupted? Submit again: scans already predicted are skipped.
+
+5.5  Watching jobs
+         squeue -u $USER               your jobs
+         tail -f logs/<job log>        follow a log
+         scancel <job id>              stop a job
+
+5.6  Interactive work (instead of a job), e.g. to try a command:
+         source hpc/activate.sh
+     then any command from section 3. Keep heavy work off login nodes.
+
+
+------------------------------------------------------------------------------------------
+ 6. MOVING FROM THE OLD SCRIPTS (on your Mac)
+------------------------------------------------------------------------------------------
+
+  Old                              New
+  Data_check.py                    data/check_data.py (reads a manifest)
+  Total_Segmentator_finetune.py /
+  make_nnunet_json.py              data/make_manifest.py + models/totalseg_finetune/prepare.py
+  totalseg_plans.py                inside models/totalseg_finetune/prepare.py
+  Total_Segmentator_zeroshot.py    models/totalseg_zeroshot/predict.py
+  evaluate.py                      predict.py scripts + analysis/score.py
+  nnUnet_test.py (empty)           delete
+
+Case IDs changed (NCCT_00000 -> NCCT_KiTS-00000), so start dataset 501 afresh. Delete the
+old nnU-Net folders for it, and the hand-made trainer:
+    rm -r ~/nnUnet/raw/Dataset501_* ~/nnUnet/preprocessed/Dataset501_* ~/nnUnet/results/Dataset501_*
+    rm <nnunetv2 package>/training/nnUNetTrainer/variants/nnUNetTrainer_QuickTest.py
+(Same seed + same patients = the same test patients as before.)
+
+
+------------------------------------------------------------------------------------------
+ 7. TROUBLESHOOTING
+------------------------------------------------------------------------------------------
+
+  "Environment variable ... is not set" / "${DATA} ... not set"
+                                 -> source config/paths_mac.sh (or hpc/activate.sh)
+  command not found: nnUNetv2_*  -> conda activate totalseg (or source hpc/activate.sh)
+  "Dataset ID 501 is already used"
+                                 -> pick another --dataset-id, or delete the old folders
+  "Could not find requested nnunet trainer"
+                                 -> python models/totalseg_finetune/install_trainers.py
+  "No trained model matching ..." / "Missing .../fold_N/checkpoint_final.pth"
+                                 -> that model/fold hasn't finished training
+  Attempting to deserialize object on a CUDA device
+                                 -> Mac: use make_cpu_checkpoint.py's file for -pretrained_weights
+  Slurm job vanishes with no log -> the logs/ folder must exist (it's in the repo)
+  "Detected old nnU-Net plans format", "No module named 'hiddenlayer'"
+                                 -> harmless

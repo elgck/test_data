@@ -1,0 +1,15 @@
+# TCGA kidney CT (already masked), no annotations. A separate TEST set.
+
+name = "tcga"
+split = "test"
+include_noised = false
+
+[[sources]]
+name = "TCGAnc"
+images = "${DATA}/TCGA_all_masked/Non_contrast"
+patient_regex = 'TCGA-\w\w-\w{4}'     # e.g. TCGA-B8-4153
+
+[[sources]]
+name = "TCGAc"
+images = "${DATA}/TCGA_all_masked/Contrast"
+patient_regex = 'TCGA-\w\w-\w{4}'

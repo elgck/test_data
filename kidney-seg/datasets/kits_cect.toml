@@ -1,0 +1,15 @@
+# KiTS contrast CT (paired + CECT-only), with annotations.
+
+name = "kits_cect"
+test_frac = 0.2
+seed = 13
+
+[[sources]]
+name = "CECTpaired"
+images = "${DATA}/KiTS/Paired/CECT/Images"
+labels = "${DATA}/KiTS/Paired/CECT/Annotations"
+
+[[sources]]
+name = "CECTonly"
+images = "${DATA}/KiTS/CECT_only/CECT/Images"
+labels = "${DATA}/KiTS/CECT_only/CECT/Annotations"
