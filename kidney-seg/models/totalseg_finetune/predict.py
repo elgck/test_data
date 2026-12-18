@@ -4,12 +4,12 @@ Run a fine-tuned model on the scans in a manifest and save one label map per sca
 
 Usage:
     python models/totalseg_finetune/predict.py --manifest <manifest.csv> --dataset-id 501
-    python models/totalseg_finetune/predict.py --manifest <...> --dataset-id 501 --folds 0 1 2 3 4
+    python models/totalseg_finetune/predict.py --manifest <...> --dataset-id 501 --folds 0 1   # specific folds
     python models/totalseg_finetune/predict.py --manifest <...> --model-dir /path/to/trained/model
     ... --dry-run      # list what would be predicted, without loading the model
 
 The manifest can be a different dataset from the one trained on (e.g. cancerverse).
-Default output: $KIDNEYSEG_WORK/predictions/finetune_<dataset id>/<manifest name>/
+Default output: $KIDNEYSEG_WORK/predictions/totalseg_ft_<dataset id>/<manifest name>/
 Scans that already have a prediction are skipped, so an interrupted run can be restarted.
 """
 import argparse
@@ -33,7 +33,8 @@ def parse_args():
     p.add_argument('--trainer', default='nnUNetTrainer_TotalSegHead')
     p.add_argument('--plans-name', default='nnUNetPlans_TotalSeg')
     p.add_argument('--model-dir', help='Or give the trained model folder directly')
-    p.add_argument('--folds', nargs='+', type=int, default=[0], help='Several folds are averaged')
+    p.add_argument('--folds', nargs='+', type=int, help='Default: every fold that finished training. '
+                   'Several folds are averaged')
     p.add_argument('--checkpoint', default='checkpoint_final.pth')
     p.add_argument('--out-dir')
     p.add_argument('--device', default='auto', choices=['auto', 'cuda', 'mps', 'cpu'])
@@ -58,13 +59,17 @@ def find_model_dir(args):
 def main():
     args = parse_args()
     model_dir = find_model_dir(args)
+    if not args.folds:
+        args.folds = sorted(int(p.parent.name.split('_')[1]) for p in model_dir.glob(f'fold_*/{args.checkpoint}'))
+        if not args.folds:
+            raise SystemExit(f'No finished folds in {model_dir}')
     for fold in args.folds:
         if not (model_dir / f'fold_{fold}' / args.checkpoint).exists():
             raise SystemExit(f'Missing {model_dir}/fold_{fold}/{args.checkpoint} - has that fold finished?')
 
     manifest = Path(args.manifest)
     cases = read_manifest(manifest, split=args.split, include_noised=args.include_noised)
-    tag = f'finetune_{args.dataset_id}' if args.dataset_id else f'finetune_{model_dir.parent.name}'
+    tag = f'totalseg_ft_{args.dataset_id}' if args.dataset_id else f'totalseg_ft_{model_dir.parent.name}'
     out_dir = Path(args.out_dir) if args.out_dir else paths.predictions_dir() / tag / manifest.stem
     todo = pending(cases, out_dir, args.overwrite)
     print(f'Model: {model_dir} (folds {args.folds})')

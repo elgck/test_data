@@ -9,5 +9,8 @@ export nnUNet_preprocessed="$HOME/nnUnet/preprocessed"
 export nnUNet_results="$HOME/nnUnet/results"      # trained models
 
 export TOTALSEG_HOME_DIR="$HOME/.totalsegmentator"   # TotalSegmentator's downloaded weights
+export MODELS_DIR="$HOME/kidneyseg_models"        # other models' code + weights (SAM2, MedSAM2, Universal)
+
+export CONDA_BASE="${CONDA_BASE:-/opt/homebrew/Caskroom/miniconda/base}"   # check with: conda info --base
 
 export nnUNet_n_proc_DA=4                         # data-loading workers (keep low on a laptop)

@@ -11,7 +11,8 @@ export nnUNet_raw="$PROJ/nnUnet/raw"
 export nnUNet_preprocessed="$PROJ/nnUnet/preprocessed"
 export nnUNet_results="$PROJ/nnUnet/results"
 export TOTALSEG_HOME_DIR="$PROJ/totalseg_weights"
+export MODELS_DIR="$PROJ/models"                  # other models' code + weights (SAM2, MedSAM2, Universal)
 
 export CONDA_BASE="${CONDA_BASE:-$HOME/miniforge3}"   # where conda/miniforge is installed
-export CONDA_ENV="totalseg"
+export CONDA_ENV="totalseg"                     # default environment for jobs
 export nnUNet_n_proc_DA=8                         # data-loading workers per GPU job
